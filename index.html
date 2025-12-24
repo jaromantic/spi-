@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SPI边沿采样判断详解</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Arial, sans-serif;
+        }
+        
+        body {
+            background-color: #0f172a;
+            color: #e2e8f0;
+            line-height: 1.6;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding: 30px 0;
+            background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+            border-radius: 12px;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
+        }
+        
+        h1 {
+            color: #38bdf8;
+            margin-bottom: 15px;
+            font-size: 2.5rem;
+            text-shadow: 0 2px 10px rgba(56, 189, 248, 0.3);
+        }
+        
+        .subtitle {
+            color: #94a3b8;
+            font-size: 1.2rem;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        
+        .content-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+        
+        .section {
+            background-color: #1e293b;
+            border-radius: 12px;
+            padding: 25px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+        }
+        
+        .section-title {
+            color: #38bdf8;
+            border-bottom: 2px solid #38bdf8;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+            font-size: 1.5rem;
+        }
+        
+        .step {
+            background-color: #2d3748;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border-left: 4px solid #38bdf8;
+        }
+        
+        .step-number {
+            display: inline-block;
+            background-color: #38bdf8;
+            color: #0f172a;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            text-align: center;
+            line-height: 30px;
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        
+        .waveform-demo {
+            grid-column: 1 / -1;
+            background-color: #1e293b;
+            border-radius: 12px;
+            padding: 25px;
+            margin-bottom: 40px;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .control-label {
+            color: #94a3b8;
+            font-weight: 600;
+        }
+        
+        .control-btn {
+            padding: 12px 20px;
+            background-color: #334155;
+            border: 2px solid #475569;
+            border-radius: 8px;
+            color: #e2e8f0;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+        }
+        
+        .control-btn:hover {
+            background-color: #475569;
+            border-color: #38bdf8;
+        }
+        
+        .control-btn.active {
+            background-color: #38bdf8;
+            border-color: #38bdf8;
+            color: #0f172a;
+            font-weight: bold;
+        }
+        
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .slider {
+            width: 200px;
+            height: 8px;
+            -webkit-appearance: none;
+            appearance: none;
+            background-color: #475569;
+            border-radius: 4px;
+            outline: none;
+        }
+        
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background-color: #38bdf8;
+            cursor: pointer;
+            border: 3px solid #0f172a;
+        }
+        
+        .waveform-container {
+            position: relative;
+            height: 400px;
+            background-color: #0f172a;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid #334155;
+            margin-top: 20px;
+        }
+        
+        .signal {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 80px;
+            border-bottom: 1px solid #334155;
+        }
+        
+        .signal-label {
+            position: absolute;
+            left: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #38bdf8;
+            font-weight: bold;
+            font-size: 1.1rem;
+            width: 80px;
+        }
+        
+        .signal-wave {
+            position: absolute;
+            left: 100px;
+            right: 20px;
+            top: 0;
+            bottom: 0;
+        }
+        
+        .edge-marker {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+        }
+        
+        .edge-label {
+            position: absolute;
+            top: -25px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #38bdf8;
+            color: #0f172a;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            font-weight: bold;
+        }
+        
+        .sampling-point {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background-color: #10b981;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            box-shadow: 0 0 10px #10b981;
+            animation: pulse 2s infinite;
+        }
+        
+        .data-change-point {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background-color: #f59e0b;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            box-shadow: 0 0 10px #f59e0b;
+        }
+        
+        .explanation {
+            margin-top: 30px;
+            padding: 20px;
+            background-color: #2d3748;
+            border-radius: 8px;
+            border-left: 4px solid #10b981;
+        }
+        
+        .highlight {
+            color: #38bdf8;
+            font-weight: bold;
+        }
+        
+        .danger {
+            color: #f87171;
+            font-weight: bold;
+        }
+        
+        .success {
+            color: #10b981;
+            font-weight: bold;
+        }
+        
+        .warning {
+            color: #f59e0b;
+            font-weight: bold;
+        }
+        
+        .edge-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        
+        .edge-table th, .edge-table td {
+            padding: 12px;
+            text-align: center;
+            border: 1px solid #475569;
+        }
+        
+        .edge-table th {
+            background-color: #334155;
+            color: #38bdf8;
+        }
+        
+        .edge-table tr:nth-child(even) {
+            background-color: #2d3748;
+        }
+        
+        .edge-table tr:nth-child(odd) {
+            background-color: #1e293b;
+        }
+        
+        .edge-number {
+            display: inline-block;
+            width: 24px;
+            height: 24px;
+            background-color: #475569;
+            color: white;
+            border-radius: 50%;
+            line-height: 24px;
+            font-weight: bold;
+        }
+        
+        .edge-number.odd {
+            background-color: #38bdf8;
+        }
+        
+        .edge-number.even {
+            background-color: #10b981;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        footer {
+            text-align: center;
+            margin-top: 50px;
+            padding-top: 20px;
+            border-top: 1px solid #334155;
+            color: #94a3b8;
+            font-size: 0.9rem;
+        }
+        
+        @media (max-width: 1024px) {
+            .content-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>SPI边沿采样判断详解</h1>
+            <p class="subtitle">如何通过波形判断采样边沿（奇/偶）、识别电平状态及对应波形分析</p>
+        </header>
+        
+        <div class="content-grid">
+            <div class="section">
+                <h2 class="section-title">第一步：识别电平状态</h2>
+                <div class="step">
+                    <span class="step-number">1</span>
+                    <span class="step-title">观察SCK空闲状态</span>
+                    <p>在片选信号(/SS)变为有效（通常为低电平）<span class="highlight">之前</span>，观察SCK时钟线的电平：</p>
+                    <ul style="margin-top: 10px; padding-left: 20px;">
+                        <li>低电平 → <span class="highlight">CPOL = 0</span></li>
+                        <li>高电平 → <span class="highlight">CPOL = 1</span></li>
+                    </ul>
+                </div>
+                
+                <div class="step">
+                    <span class="step-number">2</span>
+                    <span class="step-title">确定边沿顺序</span>
+                    <p>片选有效后，从<span class="danger">第一个跳变边沿</span>开始计数：</p>
+                    <ul style="margin-top: 10px; padding-left: 20px;">
+                        <li>第1个边沿 → <span class="warning">奇数边沿</span></li>
+                        <li>第2个边沿 → <span class="success">偶数边沿</span></li>
+                        <li>第3个边沿 → <span class="warning">奇数边沿</span></li>
+                        <li>第4个边沿 → <span class="success">偶数边沿</span></li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="section">
+                <h2 class="section-title">第二步：判断采样边沿</h2>
+                <div class="step">
+                    <span class="step-number">3</span>
+                    <span class="step-title">观察数据稳定时机</span>
+                    <p>查看MOSI数据线：</p>
+                    <ul style="margin-top: 10px; padding-left: 20px;">
+                        <li>数据在边沿<span class="warning">之前</span>已稳定 → <span class="highlight">CPHA = 0</span></li>
+                        <li>数据在边沿<span class="warning">同时或之后</span>变化 → <span class="highlight">CPHA = 1</span></li>
+                    </ul>
+                </div>
+                
+                <div class="step">
+                    <span class="step-number">4</span>
+                    <span class="step-title">确定采样时刻</span>
+                    <p>结合CPOL和CPHA判断：</p>
+                    <ul style="margin-top: 10px; padding-left: 20px;">
+                        <li>CPHA=0 → 在<span class="warning">第一个边沿</span>采样</li>
+                        <li>CPHA=1 → 在<span class="success">第二个边沿</span>采样</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <div class="waveform-demo">
+            <h2 class="section-title">SPI波形交互演示</h2>
+            
+            <div class="controls">
+                <div class="control-group">
+                    <div class="control-label">SPI模式</div>
+                    <div>
+                        <button class="control-btn active" data-mode="0">模式 0 (CPOL=0, CPHA=0)</button>
+                        <button class="control-btn" data-mode="1">模式 1 (CPOL=0, CPHA=1)</button>
+                        <button class="control-btn" data-mode="2">模式 2 (CPOL=1, CPHA=0)</button>
+                        <button class="control-btn" data-mode="3">模式 3 (CPOL=1, CPHA=1)</button>
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <div class="control-label">显示选项</div>
+                    <div>
+                        <button class="control-btn active" data-show="edges">显示边沿编号</button>
+                        <button class="control-btn active" data-show="sampling">显示采样点</button>
+                        <button class="control-btn active" data-show="change">显示数据变化点</button>
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <div class="control-label">传输数据</div>
+                    <div class="slider-container">
+                        <span>0x</span><span id="data-hex">AA</span>
+                        <input type="range" min="0" max="255" value="170" class="slider" id="data-slider">
+                        <span id="data-binary">10101010</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="waveform-container" id="waveform-container">
+                <!-- 波形将通过JavaScript绘制 -->
+            </div>
+            
+            <div class="explanation" id="explanation">
+                <h3>当前模式分析：SPI模式 0</h3>
+                <p>1. <span class="highlight">空闲SCK为低电平</span> → CPOL=0</p>
+                <p>2. <span class="success">数据在第一个边沿（奇数边沿）采样</span> → CPHA=0</p>
+                <p>3. 数据在SCK的<span class="warning">相反边沿</span>变化（下降沿）</p>
+                <p>4. 采样时刻：<span class="danger">SCK上升沿</span></p>
+            </div>
+            
+            <table class="edge-table">
+                <thead>
+                    <tr>
+                        <th>边沿编号</th>
+                        <th>边沿类型</th>
+                        <th>对应SCK边沿</th>
+                        <th>数据采样</th>
+                        <th>数据变化</th>
+                    </tr>
+                </thead>
+                <tbody id="edge-table-body">
+                    <!-- 表格内容将通过JavaScript生成 -->
+                </tbody>
+            </table>
+        </div>
+        
+        <div class="content-grid">
+            <div class="section">
+                <h2 class="section-title">判断技巧总结</h2>
+                <div class="step">
+                    <h3>快速判断法</h3>
+                    <p>1. 只看SCK空闲状态 → 确定CPOL</p>
+                    <p>2. 看第一个数据位何时出现：</p>
+                    <ul style="margin-top: 10px; padding-left: 20px;">
+                        <li>在第一个边沿<span class="success">之前</span>出现 → CPHA=0</li>
+                        <li>在第一个边沿<span class="danger">之后</span>出现 → CPHA=1</li>
+                    </ul>
+                </div>
+                
+                <div class="step">
+                    <h3>记忆口诀</h3>
+                    <p><span class="highlight">"空低0，空高1"</span> - 空闲电平确定CPOL</p>
+                    <p><span class="highlight">"先稳0，后变1"</span> - 数据变化时机确定CPHA</p>
+                    <p><span class="highlight">"0采奇，1采偶"</span> - CPHA确定采样边沿奇偶</p>
+                </div>
+            </div>
+            
+            <div class="section">
+                <h2 class="section-title">四种模式对比</h2>
+                <table class="edge-table">
+                    <thead>
+                        <tr>
+                            <th>模式</th>
+                            <th>CPOL</th>
+                            <th>CPHA</th>
+                            <th>空闲电平</th>
+                            <th>采样边沿</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>模式0</td>
+                            <td>0</td>
+                            <td>0</td>
+                            <td>低</td>
+                            <td>奇数边沿（第1个）</td>
+                        </tr>
+                        <tr>
+                            <td>模式1</td>
+                            <td>0</td>
+                            <td>1</td>
+                            <td>低</td>
+                            <td>偶数边沿（第2个）</td>
+                        </tr>
+                        <tr>
+                            <td>模式2</td>
+                            <td>1</td>
+                            <td>0</td>
+                            <td>高</td>
+                            <td>奇数边沿（第1个）</td>
+                        </tr>
+                        <tr>
+                            <td>模式3</td>
+                            <td>1</td>
+                            <td>1</td>
+                            <td>高</td>
+                            <td>偶数边沿（第2个）</td>
+                        </tr>
+                    </tbody>
+                </table>
+                
+                <div class="step" style="margin-top: 20px;">
+                    <h3>实际应用提示</h3>
+                    <p>• 大多数SPI设备使用<span class="highlight">模式0</span>或<span class="highlight">模式3</span></p>
+                    <p>• 采样边沿应与数据稳定时间<span class="danger">对齐</span></p>
+                    <p>• 使用示波器时，可以<span class="success">同时观察SCK和MOSI</span>以确定相位关系</p>
+                </div>
+            </div>
+        </div>
+        
+        <footer>
+            <p>SPI边沿采样判断教程 | 通过波形分析识别SPI模式 | 数据：0xAA (10101010)</p>
+            <p style="margin-top: 10px;">提示：切换不同SPI模式，观察采样点和数据变化点的移动规律</p>
+        </footer>
+    </div>
+
+    <script>
+        // 配置参数
+        const spiModes = {
+            0: { cpol: 0, cpha: 0, idle: "低电平", sampleEdge: "奇数边沿（第1个）", sampleDesc: "SCK上升沿" },
+            1: { cpol: 0, cpha: 1, idle: "低电平", sampleEdge: "偶数边沿（第2个）", sampleDesc: "SCK下降沿" },
+            2: { cpol: 1, cpha: 0, idle: "高电平", sampleEdge: "奇数边沿（第1个）", sampleDesc: "SCK下降沿" },
+            3: { cpol: 1, cpha: 1, idle: "高电平", sampleEdge: "偶数边沿（第2个）", sampleDesc: "SCK上升沿" }
+        };
+
+        // 当前状态
+        let currentMode = 0;
+        let currentData = 0xAA; // 默认数据
+        let showEdges = true;
+        let showSampling = true;
+        let showChange = true;
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 设置模式按钮事件
+            document.querySelectorAll('[data-mode]').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const mode = parseInt(this.getAttribute('data-mode'));
+                    setMode(mode);
+                });
+            });
+
+            // 设置显示选项按钮事件
+            document.querySelectorAll('[data-show]').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const option = this.getAttribute('data-show');
+                    this.classList.toggle('active');
+                    
+                    if (option === 'edges') showEdges = !showEdges;
+                    if (option === 'sampling') showSampling = !showSampling;
+                    if (option === 'change') showChange = !showChange;
+                    
+                    drawWaveforms();
+                });
+            });
+
+            // 设置数据滑块事件
+            const dataSlider = document.getElementById('data-slider');
+            dataSlider.addEventListener('input', function() {
+                currentData = parseInt(this.value);
+                updateDataDisplay();
+                drawWaveforms();
+            });
+
+            // 初始绘制
+            drawWaveforms();
+            updateEdgeTable();
+        });
+
+        // 设置模式
+        function setMode(mode) {
+            currentMode = mode;
+            
+            // 更新按钮状态
+            document.querySelectorAll('[data-mode]').forEach(btn => {
+                btn.classList.remove('active');
+                if (parseInt(btn.getAttribute('data-mode')) === mode) {
+                    btn.classList.add('active');
+                }
+            });
+
+            // 更新说明
+            updateExplanation();
+            
+            // 重新绘制波形
+            drawWaveforms();
+            updateEdgeTable();
+        }
+
+        // 更新数据显示
+        function updateDataDisplay() {
+            document.getElementById('data-hex').textContent = 
+                currentData.toString(16).toUpperCase().padStart(2, '0');
+            document.getElementById('data-binary').textContent = 
+                currentData.toString(2).padStart(8, '0');
+        }
+
+        // 更新说明
+        function updateExplanation() {
+            const config = spiModes[currentMode];
+            const explanation = document.getElementById('explanation');
+            
+            let html = `<h3>当前模式分析：SPI模式 ${currentMode}</h3>`;
+            html += `<p>1. <span class="highlight">空闲SCK为${config.idle}</span> → CPOL=${config.cpol}</p>`;
+            html += `<p>2. <span class="success">数据在${config.sampleEdge}采样</span> → CPHA=${config.cpha}</p>`;
+            
+            if (config.cpha === 0) {
+                html += `<p>3. 数据在SCK的<span class="warning">相反边沿</span>变化（${config.sampleDesc === 'SCK上升沿' ? '下降沿' : '上升沿'}）</p>`;
+            } else {
+                html += `<p>3. 数据在SCK的<span class="warning">相同边沿</span>变化（${config.sampleDesc}）</p>`;
+            }
+            
+            html += `<p>4. 采样时刻：<span class="danger">${config.sampleDesc}</span></p>`;
+            
+            explanation.innerHTML = html;
+        }
+
+        // 绘制波形
+        function drawWaveforms() {
+            const container = document.getElementById('waveform-container');
+            container.innerHTML = '';
+            
+            const config = spiModes[currentMode];
+            const dataBits = getDataBits(currentData);
+            
+            // 创建三个信号区域
+            const signals = [
+                { id: 'ss', label: '/SS', color: '#f87171' },
+                { id: 'sck', label: 'SCK', color: '#38bdf8' },
+                { id: 'mosi', label: 'MOSI', color: '#10b981' }
+            ];
+            
+            let top = 10;
+            signals.forEach(signal => {
+                // 创建信号容器
+                const signalDiv = document.createElement('div');
+                signalDiv.className = 'signal';
+                signalDiv.style.top = `${top}px`;
+                signalDiv.id = `${signal.id}-signal`;
+                
+                // 添加标签
+                const label = document.createElement('div');
+                label.className = 'signal-label';
+                label.textContent = signal.label;
+                signalDiv.appendChild(label);
+                
+                // 添加波形区域
+                const waveDiv = document.createElement('div');
+                waveDiv.className = 'signal-wave';
+                waveDiv.id = `${signal.id}-wave`;
+                signalDiv.appendChild(waveDiv);
+                
+                container.appendChild(signalDiv);
+                top += 80;
+            });
+            
+            // 绘制各个信号
+            drawSSWaveform();
+            drawSCKWaveform(config);
+            drawMOSIWaveform(config, dataBits);
+        }
+
+        // 获取数据位
+        function getDataBits(data) {
+            const bits = [];
+            for (let i = 7; i >= 0; i--) {
+                bits.push((data >> i) & 0x01);
+            }
+            return bits;
+        }
+
+        // 绘制/SS波形
+        function drawSSWaveform() {
+            const waveDiv = document.getElementById('ss-wave');
+            const width = waveDiv.clientWidth;
+            const height = 80;
+            
+            // 创建Canvas
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            waveDiv.appendChild(canvas);
+            
+            const ctx = canvas.getContext('2d');
+            
+            // 绘制/SS波形
+            ctx.strokeStyle = '#f87171';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            
+            // 开始高电平（空闲）
+            ctx.moveTo(0, 20);
+            ctx.lineTo(width * 0.1, 20);
+            
+            // 下降沿（片选有效）
+            ctx.lineTo(width * 0.1, 60);
+            
+            // 低电平（传输中）
+            ctx.lineTo(width * 0.9, 60);
+            
+            // 上升沿（片选无效）
+            ctx.lineTo(width * 0.9, 20);
+            
+            // 结束高电平（空闲）
+            ctx.lineTo(width, 20);
+            
+            ctx.stroke();
+        }
+
+        // 绘制SCK波形
+        function drawSCKWaveform(config) {
+            const waveDiv = document.getElementById('sck-wave');
+            const width = waveDiv.clientWidth;
+            const height = 80;
+            
+            // 创建Canvas
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            waveDiv.appendChild(canvas);
+            
+            const ctx = canvas.getContext('2d');
+            
+            // 根据CPOL确定起始电平
+            const idleLevel = config.cpol === 0 ? 60 : 20;
+            const activeLevel = config.cpol === 0 ? 20 : 60;
+            
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            
+            // 空闲状态
+            ctx.moveTo(0, idleLevel);
+            ctx.lineTo(width * 0.1, idleLevel);
+            
+            let currentLevel = idleLevel;
+            let edgeCount = 0;
+            const edges = [];
+            
+            // 绘制8个时钟周期
+            const clockWidth = (width * 0.8) / 16; // 每个半周期宽度
+            let x = width * 0.1;
+            
+            for (let i = 0; i < 16; i++) {
+                const nextLevel = currentLevel === idleLevel ? activeLevel : idleLevel;
+                const nextX = x + clockWidth;
+                
+                // 绘制水平段
+                ctx.moveTo(x, currentLevel);
+                ctx.lineTo(nextX, currentLevel);
+                
+                // 记录边沿位置
+                if (i < 15) {
+                    edgeCount++;
+                    edges.push({
+                        x: nextX,
+                        level: currentLevel,
+                        nextLevel: nextLevel,
+                        number: edgeCount,
+                        type: edgeCount % 2 === 1 ? 'odd' : 'even'
+                    });
+                    
+                    // 绘制垂直段（边沿）
+                    ctx.moveTo(nextX, currentLevel);
+                    ctx.lineTo(nextX, nextLevel);
+                }
+                
+                x = nextX;
+                currentLevel = nextLevel;
+            }
+            
+            // 结束段
+            ctx.lineTo(width, currentLevel);
+            
+            ctx.stroke();
+            
+            // 添加边沿标记
+            if (showEdges) {
+                edges.forEach(edge => {
+                    // 边沿标记线
+                    const marker = document.createElement('div');
+                    marker.className = 'edge-marker';
+                    marker.style.left = `${edge.x}px`;
+                    marker.style.backgroundColor = edge.type === 'odd' ? '#38bdf8' : '#10b981';
+                    waveDiv.appendChild(marker);
+                    
+                    // 边沿编号标签
+                    const label = document.createElement('div');
+                    label.className = 'edge-label';
+                    label.textContent = edge.number;
+                    label.style.left = `${edge.x}px`;
+                    waveDiv.appendChild(label);
+                    
+                    // 根据CPHA确定采样点
+                    if (showSampling) {
+                        const isSamplingEdge = 
+                            (config.cpha === 0 && edge.number % 2 === 1) || // CPHA=0: 奇数边沿采样
+                            (config.cpha === 1 && edge.number % 2 === 0);   // CPHA=1: 偶数边沿采样
+                        
+                        if (isSamplingEdge) {
+                            const samplingPoint = document.createElement('div');
+                            samplingPoint.className = 'sampling-point';
+                            samplingPoint.style.left = `${edge.x}px`;
+                            samplingPoint.style.top = '40px'; // 数据线中间位置
+                            waveDiv.appendChild(samplingPoint);
+                        }
+                    }
+                });
+            }
+        }
+
+        // 绘制MOSI波形
+        function drawMOSIWaveform(config, dataBits) {
+            const waveDiv = document.getElementById('mosi-wave');
+            const width = waveDiv.clientWidth;
+            const height = 80;
+            
+            // 创建Canvas
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            waveDiv.appendChild(canvas);
+            
+            const ctx = canvas.getContext('2d');
+            
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            
+            // 空闲状态（通常为低电平）
+            ctx.moveTo(0, 60);
+            ctx.lineTo(width * 0.1, 60);
+            
+            let currentLevel = 60; // 开始为低电平
+            let currentX = width * 0.1;
+            
+            // 每个数据位宽度
+            const bitWidth = (width * 0.8) / 8;
+            
+            // 计算边沿位置（用于数据变化点）
+            const edges = [];
+            const clockWidth = (width * 0.8) / 16;
+            let edgeX = width * 0.1;
+            
+            for (let i = 0; i < 16; i++) {
+                edges.push(edgeX + clockWidth * (i + 1));
+            }
+            
+            // 绘制每个数据位
+            for (let i = 0; i < 8; i++) {
+                const bit = dataBits[i];
+                const targetLevel = bit === 1 ? 20 : 60;
+                
+                // 根据CPHA确定数据变化时机
+                let changeX;
+                if (config.cpha === 0) {
+                    // CPHA=0: 数据在采样边沿之前已经稳定
+                    // 对于第一个数据位，在第一个边沿之前变化
+                    if (i === 0) {
+                        changeX = edges[0] - clockWidth * 0.5;
+                    } else {
+                        // 后续数据位在上一个采样边沿之后、下一个采样边沿之前变化
+                        const prevSamplingEdge = config.cpol === 0 ? 
+                            (i * 2) : (i * 2 + 1);
+                        changeX = edges[prevSamplingEdge] + clockWidth * 0.3;
+                    }
+                } else {
+                    // CPHA=1: 数据在采样边沿变化
+                    // 数据在采样边沿（偶数边沿）变化
+                    const changeEdge = config.cpol === 0 ? 
+                        (i * 2 + 1) : (i * 2);
+                    changeX = edges[changeEdge];
+                }
+                
+                // 确保changeX在合理范围内
+                changeX = Math.max(currentX, Math.min(changeX, currentX + bitWidth));
+                
+                // 绘制当前电平段
+                ctx.moveTo(currentX, currentLevel);
+                ctx.lineTo(changeX, currentLevel);
+                
+                // 添加数据变化点标记
+                if (showChange && i > 0) {
+                    const changePoint = document.createElement('div');
+                    changePoint.className = 'data-change-point';
+                    changePoint.style.left = `${changeX}px`;
+                    changePoint.style.top = `${currentLevel}px`;
+                    waveDiv.appendChild(changePoint);
+                }
+                
+                // 绘制电平变化
+                ctx.moveTo(changeX, currentLevel);
+                ctx.lineTo(changeX, targetLevel);
+                
+                // 更新位置和电平
+                currentX = changeX;
+                currentLevel = targetLevel;
+                
+                // 绘制数据位剩余部分
+                const endX = width * 0.1 + (i + 1) * bitWidth;
+                ctx.moveTo(currentX, currentLevel);
+                ctx.lineTo(endX, currentLevel);
+                
+                // 添加数据位标签
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '12px Arial';
+                ctx.fillText(`D${7-i}:${bit}`, endX - bitWidth/2 - 15, 75);
+                
+                currentX = endX;
+            }
+            
+            // 结束段
+            ctx.lineTo(width, currentLevel);
+            
+            ctx.stroke();
+        }
+
+        // 更新边沿表格
+        function updateEdgeTable() {
+            const config = spiModes[currentMode];
+            const tableBody = document.getElementById('edge-table-body');
+            tableBody.innerHTML = '';
+            
+            const edges = [
+                { number: 1, type: 'odd', sckEdge: config.cpol === 0 ? '上升沿' : '下降沿' },
+                { number: 2, type: 'even', sckEdge: config.cpol === 0 ? '下降沿' : '上升沿' },
+                { number: 3, type: 'odd', sckEdge: config.cpol === 0 ? '上升沿' : '下降沿' },
+                { number: 4, type: 'even', sckEdge: config.cpol === 0 ? '下降沿' : '上升沿' },
+                { number: 5, type: 'odd', sckEdge: config.cpol === 0 ? '上升沿' : '下降沿' },
+                { number: 6, type: 'even', sckEdge: config.cpol === 0 ? '下降沿' : '上升沿' },
+                { number: 7, type: 'odd', sckEdge: config.cpol === 0 ? '上升沿' : '下降沿' },
+                { number: 8, type: 'even', sckEdge: config.cpol === 0 ? '下降沿' : '上升沿' }
+            ];
+            
+            edges.forEach(edge => {
+                const row = document.createElement('tr');
+                
+                // 边沿编号
+                const numCell = document.createElement('td');
+                const numSpan = document.createElement('span');
+                numSpan.className = `edge-number ${edge.type}`;
+                numSpan.textContent = edge.number;
+                numCell.appendChild(numSpan);
+                row.appendChild(numCell);
+                
+                // 边沿类型
+                const typeCell = document.createElement('td');
+                typeCell.textContent = edge.type === 'odd' ? '奇数边沿' : '偶数边沿';
+                typeCell.style.color = edge.type === 'odd' ? '#38bdf8' : '#10b981';
+                row.appendChild(typeCell);
+                
+                // SCK边沿
+                const sckCell = document.createElement('td');
+                sckCell.textContent = edge.sckEdge;
+                sckCell.style.color = edge.sckEdge === '上升沿' ? '#f87171' : '#38bdf8';
+                row.appendChild(sckCell);
+                
+                // 数据采样
+                const sampleCell = document.createElement('td');
+                const shouldSample = (config.cpha === 0 && edge.type === 'odd') || 
+                                   (config.cpha === 1 && edge.type === 'even');
+                sampleCell.textContent = shouldSample ? '✓ 采样' : '✗ 不采样';
+                sampleCell.style.color = shouldSample ? '#10b981' : '#94a3b8';
+                row.appendChild(sampleCell);
+                
+                // 数据变化
+                const changeCell = document.createElement('td');
+                const shouldChange = (config.cpha === 0 && edge.type === 'even') || 
+                                   (config.cpha === 1 && edge.type === 'odd');
+                changeCell.textContent = shouldChange ? '✓ 变化' : '✗ 保持';
+                changeCell.style.color = shouldChange ? '#f59e0b' : '#94a3b8';
+                row.appendChild(changeCell);
+                
+                tableBody.appendChild(row);
+            });
+        }
+
+        // 初始调用
+        updateDataDisplay();
+        updateExplanation();
+    </script>
+</body>
+</html>
